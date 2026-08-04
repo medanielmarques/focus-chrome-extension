@@ -162,6 +162,40 @@
     });
   }
 
+  function syncDarkModeClass() {
+    var candidates = [document.body, document.documentElement];
+    var dark = false;
+
+    for (var i = 0; i < candidates.length; i += 1) {
+      var node = candidates[i];
+      if (!node) {
+        continue;
+      }
+
+      var background = window.getComputedStyle(node).backgroundColor;
+      var match = background.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      if (!match) {
+        continue;
+      }
+
+      var red = Number(match[1]);
+      var green = Number(match[2]);
+      var blue = Number(match[3]);
+      var alphaMatch = background.match(/rgba\([^)]*,\s*([0-9.]+)\)/);
+      var alpha = alphaMatch ? Number(alphaMatch[1]) : 1;
+
+      if (alpha === 0) {
+        continue;
+      }
+
+      var luminance = (0.299 * red + 0.587 * green + 0.114 * blue) / 255;
+      dark = luminance < 0.45;
+      break;
+    }
+
+    document.documentElement.classList.toggle("focus-daniel-dark", dark);
+  }
+
   function ensureReminder() {
     if (document.getElementById(REMINDER_ID)) {
       return;
@@ -174,6 +208,7 @@
   }
 
   function processPage() {
+    syncDarkModeClass();
     ensureReminder();
 
     siteConfigs.forEach(function (config) {

@@ -1,13 +1,24 @@
 .focus-random-person-label {
   margin-left: 0.25em;
-  color: currentColor;
+  color: light-dark(rgba(15, 15, 15, 0.58), rgba(255, 255, 255, 0.62));
   font-size: 0.95em;
   font-weight: 400;
-  opacity: 0.55;
   white-space: nowrap;
   pointer-events: none;
   user-select: none;
   text-decoration: none;
+}
+
+/* Dark mode dos apps (independente do tema do SO) */
+html[dark] .focus-random-person-label,
+html[data-theme="dark"] .focus-random-person-label,
+html.theme-dark .focus-random-person-label,
+html.dark .focus-random-person-label,
+.theme-dark .focus-random-person-label,
+.dark .focus-random-person-label,
+[data-color-scheme="dark"] .focus-random-person-label,
+html.focus-daniel-dark .focus-random-person-label {
+  color: rgba(255, 255, 255, 0.62);
 }
 
 #focus-fixed-reminder {
@@ -17,10 +28,24 @@
   z-index: 2147483647;
   padding: 3px 7px;
   border-radius: 999px;
-  background: rgba(20, 20, 20, 0.55);
-  color: rgba(255, 255, 255, 0.86);
+  background: light-dark(rgba(20, 20, 20, 0.55), rgba(255, 255, 255, 0.14));
+  color: light-dark(rgba(255, 255, 255, 0.86), rgba(255, 255, 255, 0.82));
+  border: 1px solid light-dark(transparent, rgba(255, 255, 255, 0.18));
   font: 600 11px/1.4 Arial, sans-serif;
   letter-spacing: 0.08em;
   pointer-events: none;
   user-select: none;
+}
+
+html[dark] #focus-fixed-reminder,
+html[data-theme="dark"] #focus-fixed-reminder,
+html.theme-dark #focus-fixed-reminder,
+html.dark #focus-fixed-reminder,
+.theme-dark #focus-fixed-reminder,
+.dark #focus-fixed-reminder,
+[data-color-scheme="dark"] #focus-fixed-reminder,
+html.focus-daniel-dark #focus-fixed-reminder {
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.82);
+  border-color: rgba(255, 255, 255, 0.18);
 }
