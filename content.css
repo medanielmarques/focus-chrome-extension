@@ -91,8 +91,8 @@
 .focus-sidebar-add {
   padding: 9px 10px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.9);
-  color: rgba(20, 20, 24, 0.95);
+  background: rgba(50, 50, 52, 0.95);
+  color: rgba(255, 255, 255, 0.9);
   font-size: 12px;
   font-weight: 700;
 }

@@ -100,9 +100,9 @@
     header.className = "focus-sidebar-header";
 
     var title = document.createElement("h2");
-    title.textContent = "FOCO";
+    title.textContent = "Dealberry 🍓";
 
-    var hideButton = createButton("Ocultar neste site", "focus-sidebar-hide");
+    var hideButton = createButton("Hide", "focus-sidebar-hide");
     hideButton.addEventListener("click", hideForSite);
 
     header.appendChild(title);
@@ -114,17 +114,17 @@
 
     input = document.createElement("input");
     input.type = "text";
-    input.placeholder = "Uma coisa para fazer...";
+    input.placeholder = "Task";
     input.setAttribute("aria-label", "Nova tarefa");
 
-    var addButton = createButton("Adicionar", "focus-sidebar-add", "submit");
+    var addButton = createButton("Add", "focus-sidebar-add", "submit");
 
     form.appendChild(input);
     form.appendChild(addButton);
 
     emptyMessage = document.createElement("p");
     emptyMessage.className = "focus-sidebar-empty";
-    emptyMessage.textContent = "Sem tarefas. Escreva uma coisa pequena.";
+    emptyMessage.textContent = "Empty";
 
     list = document.createElement("ul");
     list.className = "focus-sidebar-list";
@@ -137,7 +137,7 @@
     sidebar.appendChild(emptyMessage);
     sidebar.appendChild(list);
 
-    var tab = createButton("FOCO", "focus-sidebar-tab");
+    var tab = createButton("Dealberry 🍓", "focus-sidebar-tab");
     tab.setAttribute("aria-label", "Abrir sidebar de foco");
     tab.addEventListener("click", showForSite);
 
