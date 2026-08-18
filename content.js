@@ -1,272 +1,312 @@
 (function () {
   "use strict";
 
-  var LABEL_TEXT = "· NPC aleatório, simplesmente ignorar";
-  var LABEL_CLASS = "focus-random-person-label";
-  var REMINDER_ID = "focus-fixed-reminder";
-  var PROCESSED_ATTR = "data-focus-random-person-labelled";
-  var observer = null;
-  var scheduled = false;
+  var ROOT_ID = "focus-sidebar-root";
+  var TODOS_KEY = "todos";
+  var HIDDEN_SITES_KEY = "hiddenSites";
 
-  var siteConfigs = [
-    {
-      name: "YouTube",
-      hostMatches: ["youtube.com"],
-      commentContainers: [
-        // YouTube comment and reply containers.
-        "ytd-comment-thread-renderer",
-        "ytd-comment-view-model"
-      ],
-      usernameSelectors: [
-        "#author-text",
-        "a#author-text",
-        "h3 a[href*='/@']"
-      ]
-    },
-    {
-      name: "Instagram",
-      hostMatches: ["instagram.com"],
-      commentContainers: [
-        // Instagram comments and nested replies. These avoid the article header.
-        "article ul ul li",
-        "article ul li ul li",
-        "div[role='dialog'] article ul ul li"
-      ],
-      usernameSelectors: [
-        "a[role='link'][href^='/']:not([href*='/p/']):not([href*='/reel/']):not([href*='/explore/'])"
-      ]
-    },
-    {
-      name: "Reddit",
-      hostMatches: ["reddit.com"],
-      commentContainers: [
-        // Reddit comments in the current and older logged-out layouts.
-        "shreddit-comment",
-        "article[data-testid='comment']",
-        "div[data-testid='comment']",
-        "div[id^='t1_']"
-      ],
-      usernameSelectors: [
-        "a[slot='authorName']",
-        "a[data-testid='comment_author_link']",
-        "a[href^='/user/']",
-        "a[href^='https://www.reddit.com/user/']",
-        "a[href^='https://old.reddit.com/user/']"
-      ]
-    },
-    {
-      name: "Old Reddit",
-      hostMatches: ["old.reddit.com"],
-      commentContainers: [
-        // Old Reddit comment rows.
-        ".commentarea .thing.comment"
-      ],
-      usernameSelectors: [
-        ".tagline a.author"
-      ]
-    },
-    {
-      name: "X/Twitter",
-      hostMatches: ["x.com", "twitter.com"],
-      process: processXReplies
+  var todos = [];
+  var hiddenSites = {};
+  var root = null;
+  var list = null;
+  var emptyMessage = null;
+  var input = null;
+  var siteKey = getSiteKey();
+
+  if (document.getElementById(ROOT_ID)) {
+    return;
+  }
+
+  function getSiteKey() {
+    return window.location.hostname || window.location.protocol || "local";
+  }
+
+  function hasStorage() {
+    return typeof chrome !== "undefined" && chrome.storage && chrome.storage.local;
+  }
+
+  function storageGet(callback) {
+    if (!hasStorage()) {
+      callback({ todos: [], hiddenSites: {} });
+      return;
     }
-  ];
 
-  function hostMatches(config) {
-    return config.hostMatches.some(function (host) {
-      return window.location.hostname === host || window.location.hostname.endsWith("." + host);
+    chrome.storage.local.get([TODOS_KEY, HIDDEN_SITES_KEY], function (items) {
+      callback(items || {});
     });
   }
 
-  function safeQueryAll(root, selector) {
-    try {
-      return Array.prototype.slice.call(root.querySelectorAll(selector));
-    } catch (error) {
+  function storageSet(values) {
+    if (hasStorage()) {
+      chrome.storage.local.set(values);
+    }
+  }
+
+  function normalizeTodos(value) {
+    if (!Array.isArray(value)) {
       return [];
     }
+
+    return value
+      .filter(function (todo) {
+        return todo && typeof todo.text === "string" && todo.text.trim();
+      })
+      .map(function (todo) {
+        return {
+          id: String(todo.id || Date.now()),
+          text: todo.text.trim(),
+          done: Boolean(todo.done)
+        };
+      });
   }
 
-  function addLabel(usernameElement) {
-    if (!usernameElement || usernameElement.nodeType !== 1) {
-      return;
+  function normalizeHiddenSites(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return {};
     }
 
-    if (usernameElement.getAttribute(PROCESSED_ATTR) === "true") {
-      return;
-    }
-
-    if (
-      usernameElement.nextElementSibling &&
-      usernameElement.nextElementSibling.classList.contains(LABEL_CLASS)
-    ) {
-      usernameElement.setAttribute(PROCESSED_ATTR, "true");
-      return;
-    }
-
-    var label = document.createElement("span");
-    label.className = LABEL_CLASS;
-    label.setAttribute("aria-hidden", "true");
-    label.textContent = " " + LABEL_TEXT;
-
-    usernameElement.insertAdjacentElement("afterend", label);
-    usernameElement.setAttribute(PROCESSED_ATTR, "true");
+    return value;
   }
 
-  function labelFirstUsername(container, usernameSelectors) {
-    for (var i = 0; i < usernameSelectors.length; i += 1) {
-      var usernames = safeQueryAll(container, usernameSelectors[i]);
+  function clearElement(element) {
+    while (element.firstChild) {
+      element.removeChild(element.firstChild);
+    }
+  }
 
-      for (var j = 0; j < usernames.length; j += 1) {
-        var username = usernames[j];
+  function createButton(text, className, type) {
+    var button = document.createElement("button");
+    button.type = type || "button";
+    button.className = className;
+    button.textContent = text;
+    return button;
+  }
 
-        if (!username.textContent || !username.textContent.trim()) {
-          continue;
+  function ensureSidebar() {
+    root = document.getElementById(ROOT_ID);
+
+    if (root) {
+      return;
+    }
+
+    root = document.createElement("div");
+    root.id = ROOT_ID;
+
+    var sidebar = document.createElement("aside");
+    sidebar.className = "focus-sidebar";
+    sidebar.setAttribute("aria-label", "Sidebar de foco");
+
+    var header = document.createElement("header");
+    header.className = "focus-sidebar-header";
+
+    var title = document.createElement("h2");
+    title.textContent = "FOCO";
+
+    var hideButton = createButton("Ocultar neste site", "focus-sidebar-hide");
+    hideButton.addEventListener("click", hideForSite);
+
+    header.appendChild(title);
+    header.appendChild(hideButton);
+
+    var form = document.createElement("form");
+    form.className = "focus-sidebar-form";
+    form.addEventListener("submit", addTodo);
+
+    input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "Uma coisa para fazer...";
+    input.setAttribute("aria-label", "Nova tarefa");
+
+    var addButton = createButton("Adicionar", "focus-sidebar-add", "submit");
+
+    form.appendChild(input);
+    form.appendChild(addButton);
+
+    emptyMessage = document.createElement("p");
+    emptyMessage.className = "focus-sidebar-empty";
+    emptyMessage.textContent = "Sem tarefas. Escreva uma coisa pequena.";
+
+    list = document.createElement("ul");
+    list.className = "focus-sidebar-list";
+    list.setAttribute("aria-label", "Tarefas");
+    list.addEventListener("change", handleListChange);
+    list.addEventListener("click", handleListClick);
+
+    sidebar.appendChild(header);
+    sidebar.appendChild(form);
+    sidebar.appendChild(emptyMessage);
+    sidebar.appendChild(list);
+
+    var tab = createButton("FOCO", "focus-sidebar-tab");
+    tab.setAttribute("aria-label", "Abrir sidebar de foco");
+    tab.addEventListener("click", showForSite);
+
+    root.appendChild(sidebar);
+    root.appendChild(tab);
+    document.documentElement.appendChild(root);
+  }
+
+  function addTodo(event) {
+    event.preventDefault();
+
+    var text = input.value.trim();
+    if (!text) {
+      return;
+    }
+
+    input.value = "";
+    saveTodos(
+      todos.concat([
+        {
+          id: String(Date.now()),
+          text: text,
+          done: false
+        }
+      ])
+    );
+  }
+
+  function handleListChange(event) {
+    var target = event.target;
+
+    if (!target.matches("input[data-focus-action='toggle']")) {
+      return;
+    }
+
+    var id = target.getAttribute("data-focus-id");
+    saveTodos(
+      todos.map(function (todo) {
+        if (todo.id !== id) {
+          return todo;
         }
 
-        addLabel(username);
+        return {
+          id: todo.id,
+          text: todo.text,
+          done: target.checked
+        };
+      })
+    );
+  }
+
+  function handleListClick(event) {
+    var button = event.target.closest("button[data-focus-action='remove']");
+
+    if (!button) {
+      return;
+    }
+
+    var id = button.getAttribute("data-focus-id");
+    saveTodos(
+      todos.filter(function (todo) {
+        return todo.id !== id;
+      })
+    );
+  }
+
+  function hideForSite() {
+    var nextHiddenSites = Object.assign({}, hiddenSites);
+    nextHiddenSites[siteKey] = true;
+    saveHiddenSites(nextHiddenSites);
+  }
+
+  function showForSite() {
+    var nextHiddenSites = Object.assign({}, hiddenSites);
+    delete nextHiddenSites[siteKey];
+    saveHiddenSites(nextHiddenSites);
+  }
+
+  function saveTodos(nextTodos) {
+    todos = normalizeTodos(nextTodos);
+    render();
+    storageSet({ todos: todos });
+  }
+
+  function saveHiddenSites(nextHiddenSites) {
+    hiddenSites = normalizeHiddenSites(nextHiddenSites);
+    render();
+    storageSet({ hiddenSites: hiddenSites });
+  }
+
+  function renderTodo(todo) {
+    var item = document.createElement("li");
+    item.className = "focus-sidebar-item";
+
+    if (todo.done) {
+      item.classList.add("focus-sidebar-item-done");
+    }
+
+    var label = document.createElement("label");
+    label.className = "focus-sidebar-check";
+
+    var checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = todo.done;
+    checkbox.setAttribute("data-focus-action", "toggle");
+    checkbox.setAttribute("data-focus-id", todo.id);
+
+    var text = document.createElement("span");
+    text.textContent = todo.text;
+
+    var removeButton = createButton("x", "focus-sidebar-remove");
+    removeButton.setAttribute("aria-label", "Remover tarefa");
+    removeButton.setAttribute("data-focus-action", "remove");
+    removeButton.setAttribute("data-focus-id", todo.id);
+
+    label.appendChild(checkbox);
+    label.appendChild(text);
+    item.appendChild(label);
+    item.appendChild(removeButton);
+
+    return item;
+  }
+
+  function render() {
+    if (!root || !list || !emptyMessage) {
+      return;
+    }
+
+    root.classList.toggle("focus-sidebar-hidden", hiddenSites[siteKey] === true);
+    clearElement(list);
+
+    todos.forEach(function (todo) {
+      list.appendChild(renderTodo(todo));
+    });
+
+    emptyMessage.hidden = todos.length > 0;
+  }
+
+  function loadStorage() {
+    storageGet(function (items) {
+      todos = normalizeTodos(items[TODOS_KEY]);
+      hiddenSites = normalizeHiddenSites(items[HIDDEN_SITES_KEY]);
+      render();
+    });
+  }
+
+  function watchStorage() {
+    if (!hasStorage() || !chrome.storage.onChanged) {
+      return;
+    }
+
+    chrome.storage.onChanged.addListener(function (changes, areaName) {
+      if (areaName !== "local") {
         return;
       }
-    }
-  }
 
-  function processCommentConfig(config) {
-    if (typeof config.process === "function") {
-      config.process();
-      return;
-    }
+      if (changes[TODOS_KEY]) {
+        todos = normalizeTodos(changes[TODOS_KEY].newValue);
+      }
 
-    config.commentContainers.forEach(function (containerSelector) {
-      safeQueryAll(document, containerSelector).forEach(function (container) {
-        labelFirstUsername(container, config.usernameSelectors);
-      });
+      if (changes[HIDDEN_SITES_KEY]) {
+        hiddenSites = normalizeHiddenSites(changes[HIDDEN_SITES_KEY].newValue);
+      }
+
+      render();
     });
   }
 
-  function processXReplies() {
-    if (window.location.pathname.indexOf("/status/") === -1) {
-      return;
-    }
-
-    // X/Twitter uses tweet articles for both the main post and replies.
-    // On status pages, skip the first tweet article to avoid the post author.
-    var tweets = safeQueryAll(document, "main article[data-testid='tweet']");
-
-    tweets.forEach(function (tweet, index) {
-      if (index === 0) {
-        return;
-      }
-
-      labelFirstUsername(tweet, [
-        "div[data-testid='User-Name'] a[role='link'][href^='/']:not([href*='/status/'])"
-      ]);
-    });
-  }
-
-  function syncDarkModeClass() {
-    var candidates = [document.body, document.documentElement];
-    var dark = false;
-
-    for (var i = 0; i < candidates.length; i += 1) {
-      var node = candidates[i];
-      if (!node) {
-        continue;
-      }
-
-      var background = window.getComputedStyle(node).backgroundColor;
-      var match = background.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-      if (!match) {
-        continue;
-      }
-
-      var red = Number(match[1]);
-      var green = Number(match[2]);
-      var blue = Number(match[3]);
-      var alphaMatch = background.match(/rgba\([^)]*,\s*([0-9.]+)\)/);
-      var alpha = alphaMatch ? Number(alphaMatch[1]) : 1;
-
-      if (alpha === 0) {
-        continue;
-      }
-
-      var luminance = (0.299 * red + 0.587 * green + 0.114 * blue) / 255;
-      dark = luminance < 0.45;
-      break;
-    }
-
-    document.documentElement.classList.toggle("focus-daniel-dark", dark);
-  }
-
-  function ensureReminder() {
-    if (document.getElementById(REMINDER_ID)) {
-      return;
-    }
-
-    var reminder = document.createElement("div");
-    reminder.id = REMINDER_ID;
-    reminder.textContent = "Overly focused, it's far from the time to rest now";
-    document.documentElement.appendChild(reminder);
-  }
-
-  function processPage() {
-    syncDarkModeClass();
-    ensureReminder();
-
-    siteConfigs.forEach(function (config) {
-      if (!hostMatches(config)) {
-        return;
-      }
-
-      try {
-        processCommentConfig(config);
-      } catch (error) {
-        // Keep the rest of the extension running if a site changes its markup.
-      }
-    });
-  }
-
-  function reconnectObserver() {
-    if (!observer || !document.documentElement) {
-      return;
-    }
-
-    observer.observe(document.documentElement, {
-      childList: true,
-      subtree: true
-    });
-  }
-
-  function runScheduledProcess() {
-    scheduled = false;
-
-    if (observer) {
-      observer.disconnect();
-    }
-
-    try {
-      processPage();
-    } finally {
-      reconnectObserver();
-    }
-  }
-
-  function scheduleProcess() {
-    if (scheduled) {
-      return;
-    }
-
-    scheduled = true;
-    window.requestAnimationFrame(runScheduledProcess);
-  }
-
-  function startObserver() {
-    if (!document.documentElement) {
-      return;
-    }
-
-    observer = new MutationObserver(scheduleProcess);
-    reconnectObserver();
-  }
-
-  processPage();
-  startObserver();
+  ensureSidebar();
+  loadStorage();
+  watchStorage();
 })();

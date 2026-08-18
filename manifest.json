@@ -2,16 +2,12 @@
   "manifest_version": 3,
   "name": "Focus Daniel",
   "version": "1.0.0",
-  "description": "Adiciona lembretes visuais em redes sociais.",
+  "description": "Adiciona uma sidebar de foco com tarefas em todos os sites.",
+  "permissions": ["storage"],
   "content_scripts": [
     {
       "matches": [
-        "https://www.youtube.com/*",
-        "https://www.instagram.com/*",
-        "https://www.reddit.com/*",
-        "https://old.reddit.com/*",
-        "https://x.com/*",
-        "https://twitter.com/*"
+        "<all_urls>"
       ],
       "js": ["content.js"],
       "css": ["content.css"],
