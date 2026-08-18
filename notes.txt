@@ -1,0 +1,6 @@
+- atalho de teclado pro toggle da sidebar
+- light mode support, adaptar pro tema do tema do sistema
+- fazer a sidebar ser um pouco mais transparente e me dizer aqui no chat onde mudar isso caso eu queira mexer mais ainda
+- Fonte tá zuada, vamos usar uma fonte mono espacada, de preferencia alguma fonte que o sistema ja tenha suporte, sem precisar instalar nada, nao sei como funciona isso
+- O botao de hide pode ser substituido por um icone
+- Remover msg/estado de empty, simplesmente não mostrar nada, ao inves de mostrar uma msg "empty"

@@ -9,7 +9,6 @@
   var hiddenSites = {};
   var root = null;
   var list = null;
-  var emptyMessage = null;
   var input = null;
   var siteKey = getSiteKey();
 
@@ -82,6 +81,47 @@
     return button;
   }
 
+  function createIconButton(className, ariaLabel, svgMarkup) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.setAttribute("aria-label", ariaLabel);
+    button.innerHTML = svgMarkup;
+    return button;
+  }
+
+  var HIDE_ICON =
+    '<svg class="focus-sidebar-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>';
+
+  function toggleSidebar() {
+    if (hiddenSites[siteKey] === true) {
+      showForSite();
+    } else {
+      hideForSite();
+    }
+  }
+
+  function handleKeydown(event) {
+    if (!event.altKey || !event.shiftKey || event.key.toLowerCase() !== "f") {
+      return;
+    }
+
+    var target = event.target;
+    var tagName = target && target.tagName;
+
+    if (
+      tagName === "INPUT" ||
+      tagName === "TEXTAREA" ||
+      tagName === "SELECT" ||
+      (target && target.isContentEditable)
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    toggleSidebar();
+  }
+
   function ensureSidebar() {
     root = document.getElementById(ROOT_ID);
 
@@ -102,7 +142,11 @@
     var title = document.createElement("h2");
     title.textContent = "Dealberry 🍓";
 
-    var hideButton = createButton("Hide", "focus-sidebar-hide");
+    var hideButton = createIconButton(
+      "focus-sidebar-hide",
+      "Ocultar sidebar",
+      HIDE_ICON
+    );
     hideButton.addEventListener("click", hideForSite);
 
     header.appendChild(title);
@@ -122,10 +166,6 @@
     form.appendChild(input);
     form.appendChild(addButton);
 
-    emptyMessage = document.createElement("p");
-    emptyMessage.className = "focus-sidebar-empty";
-    emptyMessage.textContent = "Empty";
-
     list = document.createElement("ul");
     list.className = "focus-sidebar-list";
     list.setAttribute("aria-label", "Tarefas");
@@ -134,7 +174,6 @@
 
     sidebar.appendChild(header);
     sidebar.appendChild(form);
-    sidebar.appendChild(emptyMessage);
     sidebar.appendChild(list);
 
     var tab = createButton("Dealberry 🍓", "focus-sidebar-tab");
@@ -262,7 +301,7 @@
   }
 
   function render() {
-    if (!root || !list || !emptyMessage) {
+    if (!root || !list) {
       return;
     }
 
@@ -272,8 +311,6 @@
     todos.forEach(function (todo) {
       list.appendChild(renderTodo(todo));
     });
-
-    emptyMessage.hidden = todos.length > 0;
   }
 
   function loadStorage() {
@@ -309,4 +346,5 @@
   ensureSidebar();
   loadStorage();
   watchStorage();
+  document.addEventListener("keydown", handleKeydown);
 })();
