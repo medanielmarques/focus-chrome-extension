@@ -6,7 +6,14 @@
 #focus-sidebar-root {
   --focus-font: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
     "Liberation Mono", "Courier New", monospace;
+  --focus-font-size: 15px;
+  --focus-font-size-header: 14px;
   --focus-bg: rgba(20, 20, 24, 0.5);
+  --focus-bg-gradient: linear-gradient(
+    180deg,
+    rgba(20, 20, 24, 0.52) 0%,
+    rgba(20, 20, 24, 0.38) 100%
+  );
   --focus-border: rgba(255, 255, 255, 0.18);
   --focus-text: rgba(255, 255, 255, 0.92);
   --focus-text-muted: rgba(255, 255, 255, 0.72);
@@ -28,7 +35,12 @@
 
 @media (prefers-color-scheme: light) {
   #focus-sidebar-root {
-    --focus-bg: rgba(255, 255, 255, 0.68);
+    --focus-bg: rgba(255, 255, 255, 0.55);
+    --focus-bg-gradient: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.62) 0%,
+      rgba(255, 255, 255, 0.42) 100%
+    );
     --focus-border: rgba(0, 0, 0, 0.12);
     --focus-text: rgba(20, 20, 24, 0.92);
     --focus-text-muted: rgba(20, 20, 24, 0.62);
@@ -52,7 +64,7 @@
   padding: 16px;
   border: 1px solid var(--focus-border);
   border-radius: 18px;
-  background: var(--focus-bg);
+  background: var(--focus-bg-gradient);
   color: var(--focus-text);
   box-shadow: var(--focus-shadow);
   backdrop-filter: blur(14px);
@@ -72,7 +84,7 @@
 .focus-sidebar-header h2 {
   margin: 0;
   color: inherit;
-  font-size: 13px;
+  font-size: var(--focus-font-size-header);
   font-weight: 700;
   letter-spacing: 0.14em;
 }
@@ -92,8 +104,13 @@
   height: 28px;
   padding: 0;
   border-radius: 999px;
-  background: var(--focus-btn-bg);
+  background: transparent;
   color: var(--focus-text-muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.focus-sidebar-hide:hover {
+  background: var(--focus-btn-bg);
 }
 
 .focus-sidebar-icon {
@@ -109,7 +126,7 @@
   outline: none;
   background: transparent;
   color: var(--focus-text);
-  font: 13px/1.5 var(--focus-font);
+  font: var(--focus-font-size) / 1.5 var(--focus-font);
   white-space: pre-wrap;
   word-break: break-word;
   user-select: text;
@@ -133,7 +150,7 @@
   padding: 10px 7px;
   border: 1px solid var(--focus-border);
   border-radius: 10px 0 0 10px;
-  background: var(--focus-bg);
+  background: var(--focus-bg-gradient);
   color: var(--focus-text-muted);
   box-shadow: var(--focus-tab-shadow);
   font-size: 11px;

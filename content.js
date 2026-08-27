@@ -173,7 +173,7 @@
     sidebar.appendChild(header);
     sidebar.appendChild(editor);
 
-    var tab = createButton("Dealberry 🍓", "focus-sidebar-tab");
+    var tab = createButton("Notes", "focus-sidebar-tab");
     tab.setAttribute("aria-label", "Abrir sidebar de foco");
     tab.addEventListener("click", showSidebar);
 
