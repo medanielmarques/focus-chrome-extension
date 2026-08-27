@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Dealberry 🍓",
+  "name": "Notes",
   "version": "1.0.0",
-  "description": "Adds a focus sidebar with tasks on all websites.",
+  "description": "Adds a focus sidebar notepad with bullet lists on all websites.",
   "permissions": ["storage"],
   "content_scripts": [
     {

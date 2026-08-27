@@ -2,15 +2,19 @@
   "use strict";
 
   var ROOT_ID = "focus-sidebar-root";
+  var NOTEPAD_KEY = "notepadContent";
   var TODOS_KEY = "todos";
   var SIDEBAR_HIDDEN_KEY = "sidebarHidden";
   var LEGACY_HIDDEN_SITES_KEY = "hiddenSites";
+  var BULLET_PREFIX = "\u2022 ";
+  var SAVE_DELAY_MS = 300;
 
-  var todos = [];
+  var notepadContent = "";
   var sidebarHidden = false;
   var root = null;
-  var list = null;
-  var input = null;
+  var editor = null;
+  var saveTimer = null;
+  var isEditorFocused = false;
 
   if (document.getElementById(ROOT_ID)) {
     return;
@@ -22,12 +26,12 @@
 
   function storageGet(callback) {
     if (!hasStorage()) {
-      callback({ todos: [], sidebarHidden: false });
+      callback({});
       return;
     }
 
     chrome.storage.local.get(
-      [TODOS_KEY, SIDEBAR_HIDDEN_KEY, LEGACY_HIDDEN_SITES_KEY],
+      [NOTEPAD_KEY, TODOS_KEY, SIDEBAR_HIDDEN_KEY, LEGACY_HIDDEN_SITES_KEY],
       function (items) {
         callback(items || {});
       }
@@ -38,24 +42,6 @@
     if (hasStorage()) {
       chrome.storage.local.set(values);
     }
-  }
-
-  function normalizeTodos(value) {
-    if (!Array.isArray(value)) {
-      return [];
-    }
-
-    return value
-      .filter(function (todo) {
-        return todo && typeof todo.text === "string" && todo.text.trim();
-      })
-      .map(function (todo) {
-        return {
-          id: String(todo.id || Date.now()),
-          text: todo.text.trim(),
-          done: Boolean(todo.done)
-        };
-      });
   }
 
   function normalizeSidebarHidden(items) {
@@ -71,10 +57,23 @@
     return false;
   }
 
-  function clearElement(element) {
-    while (element.firstChild) {
-      element.removeChild(element.firstChild);
+  function normalizeNotepadContent(value) {
+    return typeof value === "string" ? value : "";
+  }
+
+  function migrateTodosToNotepad(todos) {
+    if (!Array.isArray(todos) || todos.length === 0) {
+      return "";
     }
+
+    return todos
+      .filter(function (todo) {
+        return todo && typeof todo.text === "string" && todo.text.trim();
+      })
+      .map(function (todo) {
+        return BULLET_PREFIX + todo.text.trim();
+      })
+      .join("\n");
   }
 
   function createButton(text, className, type) {
@@ -144,7 +143,7 @@
     header.className = "focus-sidebar-header";
 
     var title = document.createElement("h2");
-    title.textContent = "Dealberry 🍓";
+    title.textContent = "";
 
     var hideButton = createIconButton(
       "focus-sidebar-hide",
@@ -156,29 +155,23 @@
     header.appendChild(title);
     header.appendChild(hideButton);
 
-    var form = document.createElement("form");
-    form.className = "focus-sidebar-form";
-    form.addEventListener("submit", addTodo);
+    editor = document.createElement("div");
+    editor.className = "focus-sidebar-editor";
+    editor.setAttribute("contenteditable", "true");
+    editor.setAttribute("role", "textbox");
+    editor.setAttribute("aria-multiline", "true");
+    editor.setAttribute("aria-label", "Notepad");
+    editor.setAttribute("data-placeholder", "Start typing...");
+    editor.spellcheck = true;
 
-    input = document.createElement("input");
-    input.type = "text";
-    input.placeholder = "Task";
-    input.setAttribute("aria-label", "Nova tarefa");
-
-    var addButton = createButton("Add", "focus-sidebar-add", "submit");
-
-    form.appendChild(input);
-    form.appendChild(addButton);
-
-    list = document.createElement("ul");
-    list.className = "focus-sidebar-list";
-    list.setAttribute("aria-label", "Tarefas");
-    list.addEventListener("change", handleListChange);
-    list.addEventListener("click", handleListClick);
+    editor.addEventListener("keydown", handleEditorKeydown);
+    editor.addEventListener("input", handleEditorInput);
+    editor.addEventListener("paste", handleEditorPaste);
+    editor.addEventListener("focus", handleEditorFocus);
+    editor.addEventListener("blur", handleEditorBlur);
 
     sidebar.appendChild(header);
-    sidebar.appendChild(form);
-    sidebar.appendChild(list);
+    sidebar.appendChild(editor);
 
     var tab = createButton("Dealberry 🍓", "focus-sidebar-tab");
     tab.setAttribute("aria-label", "Abrir sidebar de foco");
@@ -189,62 +182,191 @@
     document.documentElement.appendChild(root);
   }
 
-  function addTodo(event) {
+  function getTextAndCursor() {
+    var selection = window.getSelection();
+
+    if (!editor || !selection || selection.rangeCount === 0) {
+      return {
+        text: editor ? editor.innerText : "",
+        cursor: editor ? editor.innerText.length : 0
+      };
+    }
+
+    var range = selection.getRangeAt(0);
+    var prefixRange = range.cloneRange();
+    prefixRange.selectNodeContents(editor);
+    prefixRange.setEnd(range.endContainer, range.endOffset);
+
+    return {
+      text: editor.innerText,
+      cursor: prefixRange.toString().length
+    };
+  }
+
+  function setCursor(offset) {
+    if (!editor) {
+      return;
+    }
+
+    editor.focus();
+
+    var selection = window.getSelection();
+    if (!selection) {
+      return;
+    }
+
+    var current = 0;
+    var found = false;
+    var walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, null);
+
+    while (walker.nextNode()) {
+      var node = walker.currentNode;
+      var next = current + node.textContent.length;
+
+      if (offset <= next) {
+        var range = document.createRange();
+        range.setStart(node, Math.max(0, offset - current));
+        range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        found = true;
+        break;
+      }
+
+      current = next;
+    }
+
+    if (!found) {
+      var endRange = document.createRange();
+      endRange.selectNodeContents(editor);
+      endRange.collapse(false);
+      selection.removeAllRanges();
+      selection.addRange(endRange);
+    }
+  }
+
+  function getLineAt(text, offset) {
+    var safeOffset = Math.max(0, Math.min(offset, text.length));
+    var lineStart = text.lastIndexOf("\n", safeOffset - 1) + 1;
+    var nextBreak = text.indexOf("\n", safeOffset);
+    var lineEnd = nextBreak === -1 ? text.length : nextBreak;
+
+    return {
+      lineStart: lineStart,
+      lineEnd: lineEnd,
+      line: text.slice(lineStart, lineEnd)
+    };
+  }
+
+  function isBulletLine(line) {
+    return line.indexOf(BULLET_PREFIX) === 0;
+  }
+
+  function isEmptyBulletLine(line) {
+    return line === BULLET_PREFIX || line === "\u2022";
+  }
+
+  function replaceRange(text, start, end, insert) {
+    return text.slice(0, start) + insert + text.slice(end);
+  }
+
+  function applyEditorText(text, cursor) {
+    editor.innerText = text;
+    updateEditorEmptyState();
+    setCursor(cursor);
+  }
+
+  function updateEditorEmptyState() {
+    if (!editor) {
+      return;
+    }
+
+    editor.setAttribute("data-empty", editor.innerText.length ? "false" : "true");
+  }
+
+  function handleEditorKeydown(event) {
+    var snapshot = getTextAndCursor();
+    var text = snapshot.text;
+    var cursor = snapshot.cursor;
+    var lineInfo = getLineAt(text, cursor);
+    var line = lineInfo.line;
+    var linePrefix = text.slice(lineInfo.lineStart, cursor);
+
+    if (event.key === " " && linePrefix === "-") {
+      event.preventDefault();
+      var bulletText = replaceRange(text, lineInfo.lineStart, cursor, BULLET_PREFIX);
+      applyEditorText(bulletText, lineInfo.lineStart + BULLET_PREFIX.length);
+      scheduleSave();
+      return;
+    }
+
+    if (event.key === "Enter") {
+      if (isBulletLine(line)) {
+        event.preventDefault();
+
+        if (isEmptyBulletLine(line)) {
+          var withoutBullet = replaceRange(
+            text,
+            lineInfo.lineStart,
+            lineInfo.lineEnd,
+            ""
+          );
+          var insertAt = lineInfo.lineStart;
+          var exitText = replaceRange(withoutBullet, insertAt, insertAt, "\n");
+          applyEditorText(exitText, insertAt + 1);
+        } else {
+          var continueText =
+            text.slice(0, lineInfo.lineEnd) +
+            "\n" +
+            BULLET_PREFIX +
+            text.slice(lineInfo.lineEnd);
+          var continueCursor = lineInfo.lineEnd + 1 + BULLET_PREFIX.length;
+          applyEditorText(continueText, continueCursor);
+        }
+
+        scheduleSave();
+      }
+
+      return;
+    }
+
+    if (event.key === "Backspace" && isBulletLine(line) && isEmptyBulletLine(line)) {
+      if (cursor <= lineInfo.lineStart + BULLET_PREFIX.length) {
+        event.preventDefault();
+        var plainText = replaceRange(text, lineInfo.lineStart, lineInfo.lineEnd, "");
+        applyEditorText(plainText, lineInfo.lineStart);
+        scheduleSave();
+      }
+    }
+  }
+
+  function handleEditorInput() {
+    updateEditorEmptyState();
+    scheduleSave();
+  }
+
+  function handleEditorPaste(event) {
     event.preventDefault();
 
-    var text = input.value.trim();
-    if (!text) {
+    var pasted = event.clipboardData && event.clipboardData.getData("text/plain");
+    if (typeof pasted !== "string" || !pasted) {
       return;
     }
 
-    input.value = "";
-    saveTodos(
-      todos.concat([
-        {
-          id: String(Date.now()),
-          text: text,
-          done: false
-        }
-      ])
-    );
+    var snapshot = getTextAndCursor();
+    var nextText = replaceRange(snapshot.text, snapshot.cursor, snapshot.cursor, pasted);
+    applyEditorText(nextText, snapshot.cursor + pasted.length);
+    scheduleSave();
   }
 
-  function handleListChange(event) {
-    var target = event.target;
-
-    if (!target.matches("input[data-focus-action='toggle']")) {
-      return;
-    }
-
-    var id = target.getAttribute("data-focus-id");
-    saveTodos(
-      todos.map(function (todo) {
-        if (todo.id !== id) {
-          return todo;
-        }
-
-        return {
-          id: todo.id,
-          text: todo.text,
-          done: target.checked
-        };
-      })
-    );
+  function handleEditorFocus() {
+    isEditorFocused = true;
   }
 
-  function handleListClick(event) {
-    var button = event.target.closest("button[data-focus-action='remove']");
-
-    if (!button) {
-      return;
-    }
-
-    var id = button.getAttribute("data-focus-id");
-    saveTodos(
-      todos.filter(function (todo) {
-        return todo.id !== id;
-      })
-    );
+  function handleEditorBlur() {
+    isEditorFocused = false;
+    flushSave();
+    syncEditorFromStorage(false);
   }
 
   function hideSidebar() {
@@ -255,10 +377,26 @@
     saveSidebarHidden(false);
   }
 
-  function saveTodos(nextTodos) {
-    todos = normalizeTodos(nextTodos);
-    render();
-    storageSet({ todos: todos });
+  function scheduleSave() {
+    notepadContent = editor ? editor.innerText : notepadContent;
+
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+    }
+
+    saveTimer = setTimeout(function () {
+      saveTimer = null;
+      flushSave();
+    }, SAVE_DELAY_MS);
+  }
+
+  function flushSave() {
+    if (!editor) {
+      return;
+    }
+
+    notepadContent = editor.innerText;
+    storageSet({ notepadContent: notepadContent });
   }
 
   function saveSidebarHidden(nextSidebarHidden) {
@@ -267,56 +405,41 @@
     storageSet({ sidebarHidden: sidebarHidden });
   }
 
-  function renderTodo(todo) {
-    var item = document.createElement("li");
-    item.className = "focus-sidebar-item";
-
-    if (todo.done) {
-      item.classList.add("focus-sidebar-item-done");
+  function syncEditorFromStorage(force) {
+    if (!editor) {
+      return;
     }
 
-    var label = document.createElement("label");
-    label.className = "focus-sidebar-check";
+    if (!force && isEditorFocused) {
+      return;
+    }
 
-    var checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.checked = todo.done;
-    checkbox.setAttribute("data-focus-action", "toggle");
-    checkbox.setAttribute("data-focus-id", todo.id);
-
-    var text = document.createElement("span");
-    text.textContent = todo.text;
-
-    var removeButton = createButton("x", "focus-sidebar-remove");
-    removeButton.setAttribute("aria-label", "Remover tarefa");
-    removeButton.setAttribute("data-focus-action", "remove");
-    removeButton.setAttribute("data-focus-id", todo.id);
-
-    label.appendChild(checkbox);
-    label.appendChild(text);
-    item.appendChild(label);
-    item.appendChild(removeButton);
-
-    return item;
+    if (editor.innerText !== notepadContent) {
+      editor.innerText = notepadContent;
+      updateEditorEmptyState();
+    }
   }
 
   function render() {
-    if (!root || !list) {
+    if (!root) {
       return;
     }
 
     root.classList.toggle("focus-sidebar-hidden", sidebarHidden);
-    clearElement(list);
-
-    todos.forEach(function (todo) {
-      list.appendChild(renderTodo(todo));
-    });
+    updateEditorEmptyState();
   }
 
   function loadStorage() {
     storageGet(function (items) {
-      todos = normalizeTodos(items[TODOS_KEY]);
+      var content = normalizeNotepadContent(items[NOTEPAD_KEY]);
+
+      if (!content) {
+        content = migrateTodosToNotepad(items[TODOS_KEY]);
+      }
+
+      notepadContent = content;
       sidebarHidden = normalizeSidebarHidden(items);
+      syncEditorFromStorage(true);
       render();
     });
   }
@@ -331,15 +454,15 @@
         return;
       }
 
-      if (changes[TODOS_KEY]) {
-        todos = normalizeTodos(changes[TODOS_KEY].newValue);
+      if (changes[NOTEPAD_KEY]) {
+        notepadContent = normalizeNotepadContent(changes[NOTEPAD_KEY].newValue);
+        syncEditorFromStorage(false);
       }
 
       if (changes[SIDEBAR_HIDDEN_KEY]) {
         sidebarHidden = Boolean(changes[SIDEBAR_HIDDEN_KEY].newValue);
+        render();
       }
-
-      render();
     });
   }
 
