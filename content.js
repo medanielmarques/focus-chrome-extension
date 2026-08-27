@@ -3,21 +3,17 @@
 
   var ROOT_ID = "focus-sidebar-root";
   var TODOS_KEY = "todos";
-  var HIDDEN_SITES_KEY = "hiddenSites";
+  var SIDEBAR_HIDDEN_KEY = "sidebarHidden";
+  var LEGACY_HIDDEN_SITES_KEY = "hiddenSites";
 
   var todos = [];
-  var hiddenSites = {};
+  var sidebarHidden = false;
   var root = null;
   var list = null;
   var input = null;
-  var siteKey = getSiteKey();
 
   if (document.getElementById(ROOT_ID)) {
     return;
-  }
-
-  function getSiteKey() {
-    return window.location.hostname || window.location.protocol || "local";
   }
 
   function hasStorage() {
@@ -26,13 +22,16 @@
 
   function storageGet(callback) {
     if (!hasStorage()) {
-      callback({ todos: [], hiddenSites: {} });
+      callback({ todos: [], sidebarHidden: false });
       return;
     }
 
-    chrome.storage.local.get([TODOS_KEY, HIDDEN_SITES_KEY], function (items) {
-      callback(items || {});
-    });
+    chrome.storage.local.get(
+      [TODOS_KEY, SIDEBAR_HIDDEN_KEY, LEGACY_HIDDEN_SITES_KEY],
+      function (items) {
+        callback(items || {});
+      }
+    );
   }
 
   function storageSet(values) {
@@ -59,12 +58,17 @@
       });
   }
 
-  function normalizeHiddenSites(value) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      return {};
+  function normalizeSidebarHidden(items) {
+    if (typeof items[SIDEBAR_HIDDEN_KEY] === "boolean") {
+      return items[SIDEBAR_HIDDEN_KEY];
     }
 
-    return value;
+    var legacy = items[LEGACY_HIDDEN_SITES_KEY];
+    if (legacy && typeof legacy === "object" && !Array.isArray(legacy)) {
+      return Object.keys(legacy).length > 0;
+    }
+
+    return false;
   }
 
   function clearElement(element) {
@@ -94,10 +98,10 @@
     '<svg class="focus-sidebar-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>';
 
   function toggleSidebar() {
-    if (hiddenSites[siteKey] === true) {
-      showForSite();
+    if (sidebarHidden) {
+      showSidebar();
     } else {
-      hideForSite();
+      hideSidebar();
     }
   }
 
@@ -147,7 +151,7 @@
       "Ocultar sidebar",
       HIDE_ICON
     );
-    hideButton.addEventListener("click", hideForSite);
+    hideButton.addEventListener("click", hideSidebar);
 
     header.appendChild(title);
     header.appendChild(hideButton);
@@ -178,7 +182,7 @@
 
     var tab = createButton("Dealberry 🍓", "focus-sidebar-tab");
     tab.setAttribute("aria-label", "Abrir sidebar de foco");
-    tab.addEventListener("click", showForSite);
+    tab.addEventListener("click", showSidebar);
 
     root.appendChild(sidebar);
     root.appendChild(tab);
@@ -243,16 +247,12 @@
     );
   }
 
-  function hideForSite() {
-    var nextHiddenSites = Object.assign({}, hiddenSites);
-    nextHiddenSites[siteKey] = true;
-    saveHiddenSites(nextHiddenSites);
+  function hideSidebar() {
+    saveSidebarHidden(true);
   }
 
-  function showForSite() {
-    var nextHiddenSites = Object.assign({}, hiddenSites);
-    delete nextHiddenSites[siteKey];
-    saveHiddenSites(nextHiddenSites);
+  function showSidebar() {
+    saveSidebarHidden(false);
   }
 
   function saveTodos(nextTodos) {
@@ -261,10 +261,10 @@
     storageSet({ todos: todos });
   }
 
-  function saveHiddenSites(nextHiddenSites) {
-    hiddenSites = normalizeHiddenSites(nextHiddenSites);
+  function saveSidebarHidden(nextSidebarHidden) {
+    sidebarHidden = Boolean(nextSidebarHidden);
     render();
-    storageSet({ hiddenSites: hiddenSites });
+    storageSet({ sidebarHidden: sidebarHidden });
   }
 
   function renderTodo(todo) {
@@ -305,7 +305,7 @@
       return;
     }
 
-    root.classList.toggle("focus-sidebar-hidden", hiddenSites[siteKey] === true);
+    root.classList.toggle("focus-sidebar-hidden", sidebarHidden);
     clearElement(list);
 
     todos.forEach(function (todo) {
@@ -316,7 +316,7 @@
   function loadStorage() {
     storageGet(function (items) {
       todos = normalizeTodos(items[TODOS_KEY]);
-      hiddenSites = normalizeHiddenSites(items[HIDDEN_SITES_KEY]);
+      sidebarHidden = normalizeSidebarHidden(items);
       render();
     });
   }
@@ -335,8 +335,8 @@
         todos = normalizeTodos(changes[TODOS_KEY].newValue);
       }
 
-      if (changes[HIDDEN_SITES_KEY]) {
-        hiddenSites = normalizeHiddenSites(changes[HIDDEN_SITES_KEY].newValue);
+      if (changes[SIDEBAR_HIDDEN_KEY]) {
+        sidebarHidden = Boolean(changes[SIDEBAR_HIDDEN_KEY].newValue);
       }
 
       render();
